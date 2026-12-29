@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import sys
 from asyncio import Queue, TaskGroup
 from collections import defaultdict
@@ -333,6 +334,9 @@ async def async_main(args: list[str]) -> int:
 
 
 def main() -> None:
+    # Handle SIGTERM (e.g. a cancelled CI job) like Ctrl-C: the default
+    # action would skip the cleanup that stops our child processes.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         sys.exit(asyncio.run(async_main(sys.argv[1:])))
     except KeyboardInterrupt as e:
