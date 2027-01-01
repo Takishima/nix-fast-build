@@ -136,6 +136,13 @@ async def nix_eval_jobs(
         elif opts.select_expr is not None:
             args.extend(["--select", opts.select_expr])
         args.append(opts.expr_file)
+    if opts.upload_filter is not None:
+        # --apply has to return an attrset. `&& true` makes Nix fail the
+        # evaluation if the function returns anything but a boolean. The line
+        # break ends a comment that the function may end with.
+        args.extend(
+            ["--apply", f"drv: {{ upload = ({opts.upload_filter}\n) drv && true; }}"]
+        )
     if opts.skip_cached:
         args.append("--check-cache-status")
     if opts.repair:

@@ -154,6 +154,74 @@ def test_select_expr() -> None:
     assert rc == 0
 
 
+def test_upload_filter(tmp_path: Path) -> None:
+    """--upload-filter builds an attribute but keeps it out of the cache."""
+    result_file = tmp_path / "result.json"
+
+    def run(cache: Path, *args: str) -> tuple[set[str], dict[str, bool]]:
+        rc = cli(
+            [
+                "--file",
+                str(FIXTURES / "upload-filter.nix"),
+                "--argstr",
+                "run",
+                str(tmp_path),
+                "--option",
+                "builders",
+                "",
+                "--copy-to",
+                f"file://{cache}?compression=none",
+                "--upload-filter",
+                # a function may end in a comment
+                'drv: !(builtins.elem drv.name [ "skipped" "dependency" ]) # by name',
+                "--result-file",
+                str(result_file),
+                *args,
+            ]
+        )
+        assert rc == 0
+        results = json.loads(result_file.read_text())["results"]
+        cached = {
+            line.split("-", 1)[1]
+            for narinfo in cache.glob("*.narinfo")
+            for line in narinfo.read_text().splitlines()
+            if line.startswith("StorePath: ")
+        }
+        skipped = {
+            r["attr"]: r.get("skipped", False) for r in results if r["type"] == "UPLOAD"
+        }
+        return cached, skipped
+
+    expected = {"kept": False, "skipped": True, "dependency": True, "dependent": False}
+
+    # built outputs: --push-build-closure would also push the `tool` that only
+    # `skipped` needs. `dependency` is uploaded all the same, because it is in
+    # the runtime closure of `dependent`.
+    cached, skipped = run(tmp_path / "built", "--push-build-closure")
+    assert cached == {"kept", "dependent", "dependency"}
+    assert skipped == expected
+
+    # outputs that are already valid locally
+    cached, skipped = run(tmp_path / "local", "--skip-cached")
+    assert cached == {"kept", "dependent", "dependency"}
+    assert skipped == expected
+
+
+def test_upload_filter_must_return_a_boolean() -> None:
+    rc = cli(
+        [
+            "--file",
+            str(FIXTURES / "simple.nix"),
+            "--upload-filter",
+            'drv: "no"',
+            "--option",
+            "builders",
+            "",
+        ]
+    )
+    assert rc == 1
+
+
 def test_expr_build() -> None:
     """Non-flake mode: evaluate and build a simple Nix expression."""
     rc = cli(

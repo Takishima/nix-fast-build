@@ -51,6 +51,8 @@ async def run_evaluation(
         if cache_status is None and job.get("isCached", False):
             cache_status = "cached"
         outputs = _job_outputs(job)
+        # the answer of --upload-filter, if one was given
+        skip_upload = job.get("extraValue", {}).get("upload") is False
         skipped = bool(error and opts.skip_unsupported and UNSUPPORTED_MARKER in error)
         await result_queue.put(
             Result(
@@ -76,7 +78,9 @@ async def run_evaluation(
             continue
         if cache_status == "local":
             for uq in upload_queues:
-                uq.put_nowait(UploadItem(attr, list(outputs.values())))
+                uq.put_nowait(
+                    UploadItem(attr, list(outputs.values()), skip=skip_upload)
+                )
             # already valid locally: build only if a result symlink is wanted
             if opts.out_link is None:
                 continue
@@ -87,7 +91,7 @@ async def run_evaluation(
         if not drv_path:
             msg = f"nix-eval-jobs did not return a drvPath: {line.decode()}"
             raise Error(msg)
-        build_queue.put_nowait(Job(attr, drv_path, outputs))
+        build_queue.put_nowait(Job(attr, drv_path, outputs, skip_upload))
     return await eval_proc.wait()
 
 
@@ -101,7 +105,10 @@ async def run_builds(
     opts: Options,
     renderer: Renderer | None = None,
 ) -> int:
-    drv_paths: set[Any] = set()
+    # a derivation is built once for each answer of --upload-filter, so that
+    # a filtered attribute does not keep another one with the same derivation
+    # from its upload
+    seen: set[tuple[str, bool]] = set()
 
     while True:
         async with build_queue.get_context() as next_job:
@@ -112,12 +119,12 @@ async def run_builds(
                 logger.debug("fail-fast: skipping build of %s", next_job.attr)
                 continue
             job = next_job
-            if job.drv_path in drv_paths:
+            if (job.drv_path, job.skip_upload) in seen:
                 continue
-            drv_paths.add(job.drv_path)
+            seen.add((job.drv_path, job.skip_upload))
             build = Build(job.attr, job.drv_path, job.outputs)
             on_built = None
-            if opts.push_build_closure and upload_queues:
+            if opts.push_build_closure and upload_queues and not job.skip_upload:
 
                 def on_built(drv: str, attr: str = job.attr) -> None:
                     for uq in upload_queues:
@@ -147,7 +154,13 @@ async def run_builds(
                 continue
             if job.outputs:
                 for uq in upload_queues:
-                    uq.put_nowait(UploadItem(job.attr, list(job.outputs.values())))
+                    uq.put_nowait(
+                        UploadItem(
+                            job.attr,
+                            list(job.outputs.values()),
+                            skip=job.skip_upload,
+                        )
+                    )
             for bq in build_queues:
                 bq.put_nowait(build)
 

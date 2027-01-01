@@ -92,6 +92,8 @@ class Options:
 
     niks3_server: str | None = None
 
+    upload_filter: str | None = None
+
     _stop_event: asyncio.Event = field(
         default_factory=asyncio.Event, init=False, repr=False
     )
@@ -328,6 +330,22 @@ def get_argument_parser() -> argparse.ArgumentParser:
         "--niks3-server",
         help="Niks3 server URL to upload to (auth from ~/.config/niks3/auth-token or NIKS3_AUTH_TOKEN_FILE)",
         default=None,
+    )
+    parser.add_argument(
+        "--upload-filter",
+        metavar="NIX_FUNCTION",
+        default=None,
+        help=(
+            "Nix function applied to each derivation (evaluated by "
+            "nix-eval-jobs --apply). Attributes for which it returns false are "
+            "built but not pushed to the configured caches (--copy-to/"
+            "--cachix-cache/--attic-cache/--celler-cache/--niks3-server). "
+            "Uploads include runtime closures, and with --push-build-closure "
+            "whatever the build of an uploaded attribute built. So the outputs "
+            "of a filtered attribute can still be pushed if an uploaded "
+            "attribute depends on them. "
+            "Example: 'drv: !(drv.meta.unfree or false)'"
+        ),
     )
     parser.add_argument(
         "--skip-unsupported",
@@ -687,6 +705,7 @@ async def parse_args(args: list[str]) -> Options:
         celler_ignore_upstream_cache_filter=a.celler_ignore_upstream_cache_filter,
         push_build_closure=a.push_build_closure,
         niks3_server=a.niks3_server,
+        upload_filter=a.upload_filter,
         store=a.store,
         out_link=a.out_link,
         stream_json_lines=a.stream_json_lines,

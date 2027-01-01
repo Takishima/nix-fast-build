@@ -25,6 +25,8 @@ class UploadItem:
     paths: list[str]
     # toplevel outputs always yield a Result, intermediates only on failure
     final: bool = True
+    # rejected by --upload-filter: yields a skipped Result, nothing is pushed
+    skip: bool = False
 
 
 UploadQueue = QueueWithContext[UploadItem | StopTask]
@@ -234,12 +236,30 @@ async def run_upload_worker(
 
             by_attr: dict[str, set[str]] = {}
             final: set[str] = set()
+            skipped: set[str] = set()
             for item in items:
+                if item.skip:
+                    skipped.add(item.attr)
+                    continue
                 by_attr.setdefault(item.attr, set()).update(
                     set(item.paths) - uploader.pushed
                 )
                 if item.final:
                     final.add(item.attr)
+
+            for attr in sorted(skipped):
+                await result_queue.put(
+                    Result(
+                        result_type=uploader.result_type,
+                        attr=attr,
+                        success=True,
+                        duration=0.0,
+                        error="skipped by --upload-filter",
+                        skipped=True,
+                    )
+                )
+            if not by_attr:
+                continue
 
             start = timeit.default_timer()
             batch = set().union(*by_attr.values())

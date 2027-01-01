@@ -245,6 +245,8 @@ class Job:
     attr: str
     drv_path: str
     outputs: dict[str, str]
+    # rejected by --upload-filter: built, but not pushed to any cache
+    skip_upload: bool = False
 
 
 class StopTask:

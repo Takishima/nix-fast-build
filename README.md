@@ -305,6 +305,41 @@ as it finishes, even while the toplevel attribute is still building:
 $ nix-fast-build --attic-cache mic92 --push-build-closure
 ```
 
+## Keeping attributes out of the caches
+
+Some build results should be built but not published, for example packages whose
+license does not allow redistribution. `--upload-filter` takes a Nix function
+that `nix-eval-jobs` applies to each derivation (`--apply`). Attributes for
+which it returns `false` are built as usual, but their outputs are not pushed to
+any of the configured caches:
+
+```console
+$ nix-fast-build --flake .#checks.x86_64-linux --cachix-cache mic92 \
+    --upload-filter 'drv: !(drv.meta.unfree or false)'
+```
+
+The function sees the derivation, not the name of the attribute, so it can
+decide by `drv.name`, by `meta` or by a marker of your own set through
+`passthru`. It has to return a boolean; anything else fails the evaluation of
+the attribute.
+
+A filtered attribute still gets an upload result for every cache, marked as
+skipped: `"skipped": true` in the json output, `<skipped/>` in junit and
+`(skipped)` in the CI job summary.
+
+**Note:** `--upload-filter` filters attributes, not store paths. Every uploader
+pushes the runtime closure of the paths it is given, so the outputs of a
+filtered attribute still end up in the cache if an attribute that is uploaded
+depends on them at runtime. Make sure the function returns `false` for those
+attributes as well.
+
+With `--push-build-closure`, a derivation built on the way is pushed or held
+back with the attribute whose build ran it. The build of a filtered attribute
+pushes nothing. So a derivation that a filtered and an uploaded attribute both
+need is pushed only if the build of the uploaded one ran it. In the same way, a
+filtered attribute that an uploaded one needs at build time is pushed if the
+build of the uploaded one ran it.
+
 ## Machine-readable builds results
 
 nix-fast-build supports both its own json format and junit:
@@ -369,10 +404,10 @@ usage: nix-fast-build [-h] [--nix NIX] [--nix-eval-jobs NIX_EVAL_JOBS]
                       [--celler-cache CELLER_CACHE]
                       [--celler-ignore-upstream-cache-filter]
                       [--push-build-closure] [--niks3-server NIKS3_SERVER]
-                      [--skip-unsupported] [--no-nom] [--no-fold]
-                      [--stall-timeout STALL_TIMEOUT] [--systems SYSTEMS]
-                      [--retries RETRIES] [--no-link] [--out-link OUT_LINK]
-                      [--store STORE] [--remote REMOTE]
+                      [--upload-filter NIX_FUNCTION] [--skip-unsupported]
+                      [--no-nom] [--no-fold] [--stall-timeout STALL_TIMEOUT]
+                      [--systems SYSTEMS] [--retries RETRIES] [--no-link]
+                      [--out-link OUT_LINK] [--store STORE] [--remote REMOTE]
                       [--always-upload-source] [--no-download]
                       [--skip-cached] [--copy-to COPY_TO] [--debug]
                       [--eval-max-memory-size EVAL_MAX_MEMORY_SIZE]
@@ -438,6 +473,17 @@ options:
   --niks3-server NIKS3_SERVER
                         Niks3 server URL to upload to (auth from
                         ~/.config/niks3/auth-token or NIKS3_AUTH_TOKEN_FILE)
+  --upload-filter NIX_FUNCTION
+                        Nix function applied to each derivation (evaluated by
+                        nix-eval-jobs --apply). Attributes for which it
+                        returns false are built but not pushed to the
+                        configured caches (--copy-to/--cachix-cache/--attic-
+                        cache/--celler-cache/--niks3-server). Uploads include
+                        runtime closures, and with --push-build-closure
+                        whatever the build of an uploaded attribute built. So
+                        the outputs of a filtered attribute can still be
+                        pushed if an uploaded attribute depends on them.
+                        Example: 'drv: !(drv.meta.unfree or false)'
   --skip-unsupported    Report attributes whose meta.platforms/badPlatforms
                         exclude the evaluated system as skipped instead of
                         failed

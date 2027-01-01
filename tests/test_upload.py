@@ -141,6 +141,28 @@ def test_failed_batch_falls_back_per_attr() -> None:
     assert up.pushed == {"/nix/store/a-out"}
 
 
+@pytest.mark.usefixtures("fake_path")
+def test_skipped_items_are_reported_but_not_pushed() -> None:
+    up = RecordingUploader("test", ResultType.ATTIC, Options())
+    results = run_worker(
+        up,
+        [
+            [
+                UploadItem("a", ["/nix/store/a-out"]),
+                UploadItem("b", ["/nix/store/b-out"], skip=True),
+            ],
+            # nothing left to push: no call at all
+            [UploadItem("b", ["/nix/store/b-out"], skip=True)],
+        ],
+    )
+    assert up.calls == [["/nix/store/a-out"]]
+    assert [(r.attr, r.success, r.as_dict().get("skipped")) for r in results] == [
+        ("b", True, True),
+        ("a", True, None),
+        ("b", True, True),
+    ]
+
+
 def test_nix_command_forwards_options() -> None:
     opts = Options(options=["--option", "plugin-files", "/plugins"])
     cmd = opts.nix_command(["path-info", "/nix/store/a"])

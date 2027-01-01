@@ -145,3 +145,30 @@ def test_long_log_truncation() -> None:
         )  # Should be present (line 50 onwards, first of last 100)
         assert "log line 49" not in content  # Should be truncated
         assert "log line 149" in content  # Last line should be present
+
+
+def test_summary_marks_skipped_uploads(tmp_path: Path) -> None:
+    summary_file = tmp_path / "summary.md"
+    results = [
+        Result(
+            result_type=ResultType.UPLOAD,
+            attr="package-a",
+            success=True,
+            duration=3.5,
+            error=None,
+        ),
+        Result(
+            result_type=ResultType.UPLOAD,
+            attr="package-b",
+            success=True,
+            duration=0.0,
+            error="skipped by --upload-filter",
+            skipped=True,
+        ),
+    ]
+
+    write_ci_summary(summary_file, results, rc=0)
+
+    content = summary_file.read_text()
+    assert "Upload: 1 successful, 1 skipped" in content
+    assert "- package-b (skipped)" in content

@@ -161,12 +161,19 @@ def format_successful_results(
         ResultType.NIKS3,
     ]:
         if result_type in success_results:
-            count = len(success_results[result_type])
+            results = success_results[result_type]
+            skipped = sum(1 for result in results if result.skipped)
             type_name = result_type.name.title()
+            summary = f"{type_name}: {len(results) - skipped} successful"
+            if skipped:
+                summary += f", {skipped} skipped"
             lines.append("\n<details>")
-            lines.append(f"<summary>{type_name}: {count} successful</summary>\n")
+            lines.append(f"<summary>{summary}</summary>\n")
             lines.extend(
-                [f"- {result.attr}" for result in success_results[result_type]]
+                [
+                    f"- {result.attr}" + (" (skipped)" if result.skipped else "")
+                    for result in results
+                ]
             )
             lines.append("</details>\n")
 
